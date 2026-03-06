@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PaperScreen - Conference Paper Scraper</title>
+    <style>
+        /* Solarized Light palette
+           base03  #002b36   base02  #073642   base01  #586e75   base00  #657b83
+           base0   #839496   base1   #93a1a1   base2   #eee8d5   base3   #fdf6e3
+           yellow  #b58900   orange  #cb4b16   red     #dc322f   magenta #d33682
+           violet  #6c71c4   blue    #268bd2   cyan    #2aa198   green   #859900
+        */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #fdf6e3;
+            color: #657b83;
+            min-height: 100vh;
+        }
+        .header {
+            background: #073642;
+            color: #fdf6e3;
+            padding: 24px 32px;
+            box-shadow: 0 2px 8px rgba(0,43,54,0.2);
+        }
+        .header h1 { font-size: 32px; font-weight: 600; color: #fdf6e3; }
+        .header p { font-size: 17px; color: #93a1a1; margin-top: 4px; }
+        .controls {
+            background: #eee8d5;
+            padding: 20px 32px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            border-bottom: 1px solid #d3cbb7;
+            flex-wrap: wrap;
+        }
+        .control-group { display: flex; flex-direction: column; gap: 4px; }
+        .control-group label { font-size: 15px; font-weight: 600; color: #586e75; text-transform: uppercase; letter-spacing: 0.5px; }
+        select, input[type="number"] {
+            padding: 8px 12px;
+            border: 1px solid #93a1a1;
+            border-radius: 6px;
+            font-size: 17px;
+            background: #fdf6e3;
+            color: #657b83;
+            min-width: 140px;
+        }
+        select:focus, input:focus { outline: none; border-color: #268bd2; box-shadow: 0 0 0 2px rgba(38,139,210,0.2); }
+        .btn {
+            padding: 8px 20px;
+            border: none;
+            border-radius: 6px;
+            font-size: 17px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+            align-self: flex-end;
+        }
+        .btn-primary { background: #268bd2; color: #fdf6e3; }
+        .btn-primary:hover { background: #1a6fa0; }
+        .btn-primary:disabled { background: #268bd2; opacity: 0.5; cursor: not-allowed; }
+        .btn-export { background: #859900; color: #fdf6e3; }
+        .btn-export:hover { background: #6d7e00; }
+        .btn-refresh { background: #b58900; color: #fdf6e3; }
+        .btn-refresh:hover { background: #9a7400; }
+        .cache-badge {
+            font-size: 13px;
+            background: rgba(38,139,210,0.15);
+            color: #268bd2;
+            padding: 2px 8px;
+            border-radius: 10px;
+            align-self: flex-end;
+        }
+        .history-panel {
+            margin-bottom: 20px;
+        }
+        .history-panel summary {
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 600;
+            color: #586e75;
+            margin-bottom: 8px;
+        }
+        .history-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .history-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #eee8d5;
+            border: 1px solid #d3cbb7;
+            padding: 4px 12px;
+            border-radius: 16px;
+            font-size: 14px;
+            color: #586e75;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .history-tag:hover { border-color: #268bd2; color: #268bd2; }
+        .history-tag .count { color: #93a1a1; }
+        .history-tag .delete-btn {
+            color: #dc322f;
+            font-weight: bold;
+            margin-left: 2px;
+            cursor: pointer;
+        }
+        .history-tag .delete-btn:hover { color: #a82020; }
+        .status-bar {
+            padding: 12px 32px 0 32px;
+            font-size: 15px;
+            color: #586e75;
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            background: #eee8d5;
+            border-bottom: 1px solid #d3cbb7;
+        }
+        .status-bar.active { display: flex; }
+        .status-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .progress-wrap {
+            width: 100%;
+            height: 6px;
+            background: #d3cbb7;
+            border-radius: 3px;
+            overflow: hidden;
+            margin-bottom: 12px;
+        }
+        .progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, #268bd2, #2aa198);
+            border-radius: 3px;
+            width: 0%;
+            transition: width 0.4s ease;
+        }
+        .progress-bar.indeterminate {
+            width: 30%;
+            animation: indeterminate 1.5s ease-in-out infinite;
+        }
+        @keyframes indeterminate {
+            0% { margin-left: 0; }
+            50% { margin-left: 70%; }
+            100% { margin-left: 0; }
+        }
+        .spinner {
+            width: 16px; height: 16px;
+            border: 2px solid #d3cbb7;
+            border-top-color: #268bd2;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .content { padding: 24px 32px; }
+        .stats {
+            display: flex; gap: 16px; margin-bottom: 20px;
+        }
+        .stat-card {
+            background: #eee8d5;
+            padding: 16px 20px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,43,54,0.08);
+            min-width: 120px;
+        }
+        .stat-card .value { font-size: 32px; font-weight: 700; color: #073642; }
+        .stat-card .label { font-size: 15px; color: #93a1a1; margin-top: 2px; }
+        .search-bar {
+            margin-bottom: 16px;
+        }
+        .search-bar input {
+            width: 100%;
+            max-width: 400px;
+            padding: 8px 12px;
+            border: 1px solid #93a1a1;
+            border-radius: 6px;
+            font-size: 17px;
+            background: #eee8d5;
+            color: #657b83;
+        }
+        .search-bar input:focus { outline: none; border-color: #268bd2; box-shadow: 0 0 0 2px rgba(38,139,210,0.2); }
+        .table-container {
+            background: #eee8d5;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,43,54,0.08);
+            overflow: hidden;
+        }
+        table { width: 100%; border-collapse: collapse; }
+        thead th {
+            background: #fdf6e3;
+            padding: 10px 14px;
+            text-align: left;
+            font-size: 15px;
+            font-weight: 600;
+            color: #586e75;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #d3cbb7;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+        thead th:hover { color: #268bd2; }
+        thead th .sort-arrow { margin-left: 4px; font-size: 10px; }
+        tbody tr { border-bottom: 1px solid #fdf6e3; transition: background 0.1s; }
+        tbody tr:hover { background: #fdf6e3; }
+        tbody td { padding: 14px 16px; font-size: 16px; line-height: 1.6; color: #657b83; }
+        .col-title { max-width: 450px; font-weight: 500; }
+        .col-title a { color: #073642; text-decoration: none; }
+        .col-title a:hover { color: #268bd2; }
+        .col-abstract {
+            max-width: 350px;
+            color: #839496;
+            font-size: 15px;
+            line-height: 1.5;
+        }
+        .col-abstract .abstract-text {
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            cursor: pointer;
+        }
+        .col-abstract .abstract-text.expanded {
+            -webkit-line-clamp: unset;
+        }
+        .col-authors { max-width: 220px; color: #839496; font-size: 15px; }
+        .col-affiliations { max-width: 220px; color: #839496; font-size: 15px; }
+        .col-citations { font-weight: 600; color: #b58900; white-space: nowrap; }
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #93a1a1;
+        }
+        .empty-state .icon { font-size: 56px; margin-bottom: 12px; }
+        .empty-state h3 { font-size: 20px; color: #586e75; }
+        .empty-state p { font-size: 15px; margin-top: 4px; }
+        .pagination {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 14px;
+            background: #fdf6e3;
+            font-size: 15px;
+            color: #586e75;
+        }
+        .pagination button {
+            padding: 8px 16px;
+            border: 1px solid #93a1a1;
+            background: #eee8d5;
+            color: #586e75;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 15px;
+        }
+        .pagination button:disabled { opacity: 0.4; cursor: not-allowed; }
+        .pagination button:hover:not(:disabled) { background: #fdf6e3; border-color: #268bd2; color: #268bd2; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>PaperScreen</h1>
+        <p>Top Conference Paper Scraper &mdash; DBLP + Semantic Scholar</p>
+    </div>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>Venue</label>
+            <select id="venue" onchange="onFilterChange()">
+                <option value="All" selected>All</option>
+                <option disabled>── Conferences ──</option>
+                {% for v in venues %}
+                {% if v == '---' %}
+                <option disabled>── arXiv ──</option>
+                {% else %}
+                <option value="{{ v }}">{{ v }}</option>
+                {% endif %}
+                {% endfor %}
+            </select>
+        </div>
+        <div class="control-group">
+            <label>Year</label>
+            <select id="year" onchange="onFilterChange()">
+                <option value="0" selected>All</option>
+                <option value="2026">2026</option>
+                <option value="2025">2025</option>
+                <option value="2024">2024</option>
+                <option value="2023">2023</option>
+                <option value="2022">2022</option>
+                <option value="2021">2021</option>
+                <option value="2020">2020</option>
+                <option value="2019">2019</option>
+                <option value="2018">2018</option>
+                <option value="2017">2017</option>
+                <option value="2016">2016</option>
+                <option value="2015">2015</option>
+            </select>
+        </div>
+        <button class="btn btn-primary" id="scrapeBtn" onclick="startScrape(false)">Scrape Papers</button>
+        <button class="btn btn-refresh" id="refreshBtn" onclick="startScrape(true)" style="display:none" title="Ignore cache, re-scrape from API">Force Refresh</button>
+        <button class="btn btn-export" id="exportBtn" onclick="exportCSV()" style="display:none">Export CSV</button>
+    </div>
+
+    <div class="status-bar" id="statusBar">
+        <div class="status-row">
+            <div class="spinner"></div>
+            <span id="statusText">Scraping...</span>
+            <span id="statusPercent" style="margin-left:auto;font-weight:600;color:#268bd2"></span>
+        </div>
+        <div class="progress-wrap">
+            <div class="progress-bar indeterminate" id="progressBar"></div>
+        </div>
+    </div>
+
+    <div class="content">
+        <details class="history-panel" id="historyPanel" style="display:none">
+            <summary>Scraped History (cached in DB)</summary>
+            <div class="history-list" id="historyList"></div>
+        </details>
+
+        <div class="stats" id="stats" style="display:none">
+            <div class="stat-card">
+                <div class="value" id="statTotal">0</div>
+                <div class="label">Total Papers</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="statAvgCite">0</div>
+                <div class="label">Avg Citations</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="statVenue">-</div>
+                <div class="label">Venue</div>
+            </div>
+        </div>
+
+        <div class="search-bar" id="searchBar" style="display:none">
+            <input type="text" id="searchInput" placeholder="Search papers by title, author, or abstract..." oninput="filterPapers()">
+        </div>
+
+        <div class="table-container" id="tableContainer">
+            <div class="empty-state" id="emptyState">
+                <div class="icon">&#128218;</div>
+                <h3>No papers loaded</h3>
+                <p>Select a venue and year, then click "Scrape Papers" to get started.</p>
+            </div>
+            <table id="paperTable" style="display:none">
+                <thead>
+                    <tr>
+                        <th onclick="sortBy('title')"># Title <span class="sort-arrow" id="sort-title"></span></th>
+                        <th onclick="sortBy('authors')">Authors <span class="sort-arrow" id="sort-authors"></span></th>
+                        <th onclick="sortBy('affiliations')">Affiliations <span class="sort-arrow" id="sort-affiliations"></span></th>
+                        <th onclick="sortBy('abstract')">Abstract <span class="sort-arrow" id="sort-abstract"></span></th>
+                        <th onclick="sortBy('citations')">Citations <span class="sort-arrow" id="sort-citations"></span></th>
+                    </tr>
+                </thead>
+                <tbody id="paperBody"></tbody>
+            </table>
+            <div class="pagination" id="pagination" style="display:none">
+                <span id="pageInfo"></span>
+                <div>
+                    <button onclick="changePage(-1)" id="prevBtn">Prev</button>
+                    <button onclick="changePage(1)" id="nextBtn">Next</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allPapers = [];
+        let filteredPapers = [];
+        let currentPage = 0;
+        const pageSize = 200;
+        let sortField = 'citations';
+        let sortAsc = false;
+        let currentJobId = null;
+        let receivedCount = 0; // track how many papers we've received for incremental updates
+
+        // Load history and all cached papers on page load
+        loadHistory();
+        loadFromDB('All', 0);
+
+        function setProgress(pct, indeterminate) {
+            const bar = document.getElementById('progressBar');
+            if (indeterminate) {
+                bar.classList.add('indeterminate');
+                bar.style.width = '30%';
+            } else {
+                bar.classList.remove('indeterminate');
+                bar.style.width = Math.min(pct, 100) + '%';
+            }
+        }
+
+        function showTableUI() {
+            document.getElementById('emptyState').style.display = 'none';
+            document.getElementById('paperTable').style.display = '';
+            document.getElementById('pagination').style.display = '';
+            document.getElementById('stats').style.display = '';
+            document.getElementById('searchBar').style.display = '';
+            document.getElementById('exportBtn').style.display = '';
+            document.getElementById('refreshBtn').style.display = '';
+        }
+
+        function updateStats() {
+            document.getElementById('statTotal').textContent = allPapers.length;
+            const avgCite = allPapers.length > 0
+                ? (allPapers.reduce((s, p) => s + p.citations, 0) / allPapers.length).toFixed(1) : 0;
+            document.getElementById('statAvgCite').textContent = avgCite;
+            document.getElementById('statVenue').textContent =
+                allPapers[0]?.venue || document.getElementById('venue').value;
+        }
+
+        function onFilterChange() {
+            const venue = document.getElementById('venue').value;
+            const year = parseInt(document.getElementById('year').value);
+            loadFromDB(venue, year);
+        }
+
+        function startScrape(force) {
+            const venue = document.getElementById('venue').value;
+            const year = document.getElementById('year').value;
+
+            // Both All: just load from DB
+            if (venue === 'All' && year === '0') {
+                loadFromDB('All', 0);
+                return;
+            }
+            // Specific venue with All year: load from DB
+            if (venue !== 'All' && year === '0') {
+                loadFromDB(venue, 0);
+                return;
+            }
+            // "All" venue + specific year, or specific venue + specific year: scrape
+
+            const btn = document.getElementById('scrapeBtn');
+            btn.disabled = true;
+            btn.textContent = 'Scraping...';
+
+            // Reset state for live update
+            allPapers = [];
+            filteredPapers = [];
+            receivedCount = 0;
+            currentPage = 0;
+            sortField = 'title';
+            sortAsc = true;
+            document.getElementById('searchInput') && (document.getElementById('searchInput').value = '');
+
+            document.getElementById('statusBar').classList.add('active');
+            document.getElementById('statusBar').querySelector('.spinner').style.display = '';
+            document.getElementById('statusText').textContent = `${venue} ${year} | starting`;
+            document.getElementById('statusPercent').textContent = '';
+            setProgress(0, true);
+            showTableUI();
+            renderTable();
+
+            fetch('/api/scrape', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ venue, year: parseInt(year), force: !!force })
+            })
+            .then(r => r.json())
+            .then(data => {
+                currentJobId = data.job_id;
+                pollStatus(data.job_id);
+            })
+            .catch(err => {
+                btn.disabled = false;
+                btn.textContent = 'Scrape Papers';
+                document.getElementById('statusBar').classList.remove('active');
+                alert('Error: ' + err.message);
+            });
+        }
+
+        function loadFromDB(venue, year) {
+            const url = `/api/cached/${encodeURIComponent(venue)}/${year}`;
+            fetch(url)
+            .then(r => r.json())
+            .then(data => {
+                allPapers = data.papers;
+                filteredPapers = [...allPapers];
+                currentPage = 0;
+                sortField = 'citations'; sortAsc = false;
+                doSort();
+                renderTable();
+                showTableUI();
+                updateStats();
+                loadHistory();
+            });
+        }
+
+        function pollStatus(jobId) {
+            fetch(`/api/status/${jobId}?since=${receivedCount}`)
+            .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+            .then(data => {
+                if (!data || !data.status) { setTimeout(() => pollStatus(jobId), 2000); return; }
+                // Append new papers incrementally
+                if (data.new_papers && data.new_papers.length > 0) {
+                    allPapers.push(...data.new_papers);
+                    receivedCount += data.new_papers.length;
+                    filteredPapers = [...allPapers];
+                    doSort();
+                    renderTable();
+                    updateStats();
+                }
+
+                let msg = `${data.venue} ${data.year} | ${data.count} papers`;
+                if (data.status_detail) msg += ` | ${data.status_detail}`;
+                document.getElementById('statusText').textContent = msg;
+
+                // Parse progress from status_detail like "Fetching... (1000/4257)"
+                const match = (data.status_detail || '').match(/\((\d+)\/(\d+)\)/);
+                if (match) {
+                    const current = parseInt(match[1]), total = parseInt(match[2]);
+                    const pct = Math.round((current / total) * 100);
+                    setProgress(pct, false);
+                    document.getElementById('statusPercent').textContent = `${pct}%`;
+                }
+
+                if (data.status === 'done') {
+                    finishScrape(data);
+                } else {
+                    setTimeout(() => pollStatus(jobId), 1500);
+                }
+            })
+            .catch(err => {
+                console.warn('poll error:', err);
+                setTimeout(() => pollStatus(jobId), 2000);
+            });
+        }
+
+        function finishScrape(data) {
+            document.getElementById('scrapeBtn').disabled = false;
+            document.getElementById('scrapeBtn').textContent = 'Scrape Papers';
+
+            setProgress(100, false);
+            document.getElementById('statusPercent').textContent = '100%';
+
+            if (data.from_cache) {
+                document.getElementById('statusBar').querySelector('.spinner').style.display = 'none';
+                document.getElementById('statusText').textContent = 'Loaded from database cache.';
+                setTimeout(() => {
+                    document.getElementById('statusBar').classList.remove('active');
+                    document.getElementById('statusBar').querySelector('.spinner').style.display = '';
+                }, 2000);
+            } else {
+                document.getElementById('statusText').textContent = `Done! ${allPapers.length} papers scraped.`;
+                document.getElementById('statusBar').querySelector('.spinner').style.display = 'none';
+                setTimeout(() => {
+                    document.getElementById('statusBar').classList.remove('active');
+                    document.getElementById('statusBar').querySelector('.spinner').style.display = '';
+                }, 3000);
+            }
+
+            // Final sort by citations desc
+            sortField = 'citations';
+            sortAsc = false;
+            filteredPapers = [...allPapers];
+            doSort();
+            currentPage = 0;
+            renderTable();
+            updateStats();
+            loadHistory();
+        }
+
+        function filterPapers() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            if (!q) {
+                filteredPapers = [...allPapers];
+            } else {
+                filteredPapers = allPapers.filter(p =>
+                    p.title.toLowerCase().includes(q) ||
+                    p.authors.toLowerCase().includes(q) ||
+                    (p.affiliations || '').toLowerCase().includes(q) ||
+                    p.abstract.toLowerCase().includes(q)
+                );
+            }
+            currentPage = 0;
+            doSort();
+            renderTable();
+        }
+
+        function sortBy(field) {
+            if (sortField === field) {
+                sortAsc = !sortAsc;
+            } else {
+                sortField = field;
+                sortAsc = field !== 'citations'; // default desc for citations
+            }
+            doSort();
+            renderTable();
+        }
+
+        function doSort() {
+            filteredPapers.sort((a, b) => {
+                let va = a[sortField], vb = b[sortField];
+                if (typeof va === 'string') {
+                    va = va.toLowerCase(); vb = vb.toLowerCase();
+                }
+                if (va < vb) return sortAsc ? -1 : 1;
+                if (va > vb) return sortAsc ? 1 : -1;
+                return 0;
+            });
+            // Update sort arrows
+            document.querySelectorAll('.sort-arrow').forEach(el => el.textContent = '');
+            const arrow = document.getElementById(`sort-${sortField}`);
+            if (arrow) arrow.textContent = sortAsc ? ' ▲' : ' ▼';
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('paperBody');
+            const start = currentPage * pageSize;
+            const end = Math.min(start + pageSize, filteredPapers.length);
+            const slice = filteredPapers.slice(start, end);
+
+            tbody.innerHTML = slice.map((p, i) => `
+                <tr>
+                    <td class="col-title">
+                        <span style="color:#94a3b8;margin-right:4px">${start + i + 1}.</span>
+                        ${p.url ? `<a href="${p.url}" target="_blank">${esc(p.title)}</a>` : esc(p.title)}
+                    </td>
+                    <td class="col-authors">${esc(p.authors)}</td>
+                    <td class="col-affiliations">${esc(p.affiliations || '')}</td>
+                    <td class="col-abstract">
+                        <div class="abstract-text" onclick="this.classList.toggle('expanded')">${esc(p.abstract) || '<em>No abstract</em>'}</div>
+                    </td>
+                    <td class="col-citations">${p.citations}</td>
+                </tr>
+            `).join('');
+
+            const totalPages = Math.ceil(filteredPapers.length / pageSize);
+            document.getElementById('pageInfo').textContent =
+                `Showing ${start + 1}-${end} of ${filteredPapers.length} papers (Page ${currentPage + 1}/${totalPages || 1})`;
+            document.getElementById('prevBtn').disabled = currentPage === 0;
+            document.getElementById('nextBtn').disabled = end >= filteredPapers.length;
+        }
+
+        function changePage(delta) {
+            currentPage += delta;
+            renderTable();
+            document.querySelector('.table-container').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function esc(str) {
+            const d = document.createElement('div');
+            d.textContent = str;
+            return d.innerHTML;
+        }
+
+        function loadHistory() {
+            fetch('/api/history')
+            .then(r => r.json())
+            .then(items => {
+                const panel = document.getElementById('historyPanel');
+                const list = document.getElementById('historyList');
+                if (!items.length) { panel.style.display = 'none'; return; }
+                panel.style.display = '';
+                list.innerHTML = items.map(h => `
+                    <span class="history-tag" onclick="loadCached('${h.venue}', ${h.year})">
+                        ${h.venue} ${h.year} <span class="count">(${h.paper_count})</span>
+                        <span class="delete-btn" onclick="event.stopPropagation(); deleteCached('${h.venue}', ${h.year})">x</span>
+                    </span>
+                `).join('');
+            });
+        }
+
+        function loadCached(venue, year) {
+            document.getElementById('venue').value = venue;
+            document.getElementById('year').value = year;
+            document.getElementById('statusBar').classList.add('active');
+            document.getElementById('statusText').textContent = 'Loading from cache...';
+            document.getElementById('statusBar').querySelector('.spinner').style.display = 'none';
+
+            fetch(`/api/cached/${encodeURIComponent(venue)}/${year}`)
+            .then(r => r.json())
+            .then(data => {
+                allPapers = data.papers;
+                filteredPapers = [...allPapers];
+                currentPage = 0;
+                sortField = 'citations'; sortAsc = false;
+                doSort();
+                renderTable();
+
+                document.getElementById('statusBar').classList.remove('active');
+                document.getElementById('statusBar').querySelector('.spinner').style.display = '';
+                document.getElementById('emptyState').style.display = 'none';
+                document.getElementById('paperTable').style.display = '';
+                document.getElementById('pagination').style.display = '';
+                document.getElementById('stats').style.display = '';
+                document.getElementById('searchBar').style.display = '';
+                document.getElementById('exportBtn').style.display = '';
+                document.getElementById('refreshBtn').style.display = '';
+
+                document.getElementById('statTotal').textContent = allPapers.length;
+                const avgCite = allPapers.length > 0
+                    ? (allPapers.reduce((s, p) => s + p.citations, 0) / allPapers.length).toFixed(1) : 0;
+                document.getElementById('statAvgCite').textContent = avgCite;
+                document.getElementById('statVenue').textContent = venue;
+            });
+        }
+
+        function deleteCached(venue, year) {
+            if (!confirm(`Delete cached data for ${venue} ${year}?`)) return;
+            fetch(`/api/delete/${encodeURIComponent(venue)}/${year}`, { method: 'DELETE' })
+            .then(() => loadHistory());
+        }
+
+        function exportCSV() {
+            if (!filteredPapers.length) return;
+            const headers = ['Title', 'Authors', 'Affiliations', 'Abstract', 'Citations', 'Year', 'Venue', 'URL'];
+            const rows = filteredPapers.map(p => [
+                `"${(p.title || '').replace(/"/g, '""')}"`,
+                `"${(p.authors || '').replace(/"/g, '""')}"`,
+                `"${(p.affiliations || '').replace(/"/g, '""')}"`,
+                `"${(p.abstract || '').replace(/"/g, '""')}"`,
+                p.citations,
+                p.year,
+                `"${(p.venue || '').replace(/"/g, '""')}"`,
+                p.url || ''
+            ]);
+            const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+            const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `papers_${document.getElementById('venue').value}_${document.getElementById('year').value}.csv`;
+            a.click();
+        }
+    </script>
+</body>
+</html>
